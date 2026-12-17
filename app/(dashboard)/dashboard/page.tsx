@@ -1,6 +1,25 @@
 'use client'
 
+import Link from 'next/link'
+import { useSyncExternalStore } from 'react'
+
+function subscribeToSites(onChange: () => void) {
+  window.addEventListener('storage', onChange)
+  return () => window.removeEventListener('storage', onChange)
+}
+
+function getSiteCount(): number | null {
+  try {
+    const sites = JSON.parse(localStorage.getItem('checker-sites') ?? '[]')
+    return Array.isArray(sites) ? sites.length : null
+  } catch {
+    return null
+  }
+}
+
 export default function DashboardPage() {
+  const count = useSyncExternalStore(subscribeToSites, getSiteCount, () => null)
+
   return (
     <>
       <style>{`
@@ -18,7 +37,7 @@ export default function DashboardPage() {
           50%  { background-position: 100% 50% }
           100% { background-position: 0% 50% }
         }
-        @keyframes lightBeam {
+        @keyframes dashCardBeam {
           0%   { left: -60%; opacity: 0; }
           8%   { opacity: 1; }
           92%  { opacity: 1; }
@@ -60,7 +79,7 @@ export default function DashboardPage() {
           width: 40%;
           background: linear-gradient(to right, transparent, rgba(148,130,255,0.07), transparent);
           transform: skewX(-12deg);
-          animation: lightBeam 6s ease-in-out infinite;
+          animation: dashCardBeam 6s ease-in-out infinite;
           pointer-events: none;
         }
       `}</style>
@@ -97,69 +116,33 @@ export default function DashboardPage() {
         </p>
       </div>
 
-      {/* Статистика */}
-      <div className="grid grid-3">
-        {[
-          { title: 'Всего сайтов', value: '12', sub: '↑ 3 за последний месяц', orb1: '#3b82f6', orb2: '#0ea5e9' },
-          { title: 'Лиды', value: '248', sub: '↑ 45 за последний месяц', orb1: '#7c3aed', orb2: '#4f46e5' },
-          { title: 'Посты', value: '89', sub: '↑ 12 за последний месяц', orb1: '#0ea5e9', orb2: '#3b82f6' },
-        ].map(card => (
-          <div key={card.title} className="dash-card">
-            <div className="dash-card-orb1" style={{
-              background: `radial-gradient(circle, ${card.orb1} 0%, transparent 70%)`,
-              animation: 'cardFloat1 8s ease-in-out infinite',
-            }} />
-            <div className="dash-card-orb2" style={{
-              background: `radial-gradient(circle, ${card.orb2} 0%, transparent 70%)`,
-              animation: 'cardFloat2 11s ease-in-out infinite',
-            }} />
-            <div className="dash-card-beam" />
-            <div style={{ position: 'relative', zIndex: 1 }}>
-              <div style={{ fontSize: '13px', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>
-                {card.title}
-              </div>
-              <div style={{ fontSize: '32px', fontWeight: 700, color: '#f1f5f9' }}>{card.value}</div>
-              <div style={{ fontSize: '12px', color: '#64748b', marginTop: '8px' }}>{card.sub}</div>
-            </div>
+      <section className="dash-card" aria-labelledby="checker-title">
+        <div className="dash-card-orb1" style={{
+          background: 'radial-gradient(circle, #3b82f6 0%, transparent 70%)',
+          animation: 'cardFloat1 8s ease-in-out infinite',
+        }} />
+        <div className="dash-card-orb2" style={{
+          background: 'radial-gradient(circle, #0ea5e9 0%, transparent 70%)',
+          animation: 'cardFloat2 11s ease-in-out infinite',
+        }} />
+        <div className="dash-card-beam" />
+        <div style={{
+          position: 'relative', display: 'flex', alignItems: 'center',
+          justifyContent: 'space-between', gap: '20px', flexWrap: 'wrap',
+        }}>
+          <div>
+            <h2 id="checker-title" style={{ fontSize: '20px', fontWeight: 600, color: '#f1f5f9' }}>
+              Проверка сайтов
+            </h2>
+            <p style={{ color: '#94a3b8', fontSize: '14px', marginTop: '8px' }}>
+              {count === null ? 'Список сайтов недоступен' : count === 0
+                ? 'Добавьте первый сайт, чтобы запустить проверку'
+                : <>Сайтов в этом браузере — <strong style={{ color: '#f1f5f9' }}>{count}</strong></>}
+            </p>
           </div>
-        ))}
-      </div>
-
-      {/* Быстрые действия */}
-      <div style={{ marginTop: '32px' }}>
-        <h2 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '16px', color: '#f1f5f9' }}>
-          🚀 Быстрые действия
-        </h2>
-        <div className="grid grid-2">
-          {[
-            { title: 'Создать сайт',       desc: 'Начните создавать новый сайт',    href: '/sites',    orb1: '#3b82f6', orb2: '#4f46e5', delay: '0s' },
-            { title: 'Добавить лид',       desc: 'Внесите новую заявку',            href: '/leads',    orb1: '#7c3aed', orb2: '#0ea5e9', delay: '1.5s' },
-            { title: 'Создать пост',       desc: 'Запланируйте публикацию',         href: '/posts',    orb1: '#0ea5e9', orb2: '#3b82f6', delay: '3s' },
-            { title: 'Подключить домен',   desc: 'Управляйте доменами сайтов',      href: '/domains',  orb1: '#4f46e5', orb2: '#7c3aed', delay: '4.5s' },
-          ].map(card => (
-            <div key={card.title} className="dash-card" style={{ animationDelay: card.delay }}>
-              <div className="dash-card-orb1" style={{
-                background: `radial-gradient(circle, ${card.orb1} 0%, transparent 70%)`,
-                animation: `cardFloat1 9s ease-in-out infinite ${card.delay}`,
-              }} />
-              <div className="dash-card-orb2" style={{
-                background: `radial-gradient(circle, ${card.orb2} 0%, transparent 70%)`,
-                animation: `cardFloat2 12s ease-in-out infinite ${card.delay}`,
-              }} />
-              <div className="dash-card-beam" style={{ animationDelay: card.delay }} />
-              <div style={{ position: 'relative', zIndex: 1 }}>
-                <h3 style={{ color: '#f1f5f9', marginBottom: '10px', fontSize: '16px', fontWeight: 600 }}>
-                  {card.title}
-                </h3>
-                <p style={{ color: '#94a3b8', fontSize: '14px', marginBottom: '14px' }}>
-                  {card.desc}
-                </p>
-                <a href={card.href} className="btn">Перейти →</a>
-              </div>
-            </div>
-          ))}
+          <Link href="/checker" className="btn">Перейти к проверке →</Link>
         </div>
-      </div>
+      </section>
     </>
   )
 }

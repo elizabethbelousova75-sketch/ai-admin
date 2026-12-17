@@ -7,14 +7,7 @@ import './globals.css'
 
 const links = [
   { href: '/dashboard', label: 'Дашборд', icon: '📈' },
-  { href: '/sites', label: 'Сайты', icon: '🌐' },
-  { href: '/leads', label: 'Лиды', icon: '👥' },
-  { href: '/posts', label: 'Посты', icon: '📝' },
-  { href: '/domains', label: 'Домены', icon: '🔗' },
-  { href: '/integrations', label: 'Интеграции', icon: '🔌' },
   { href: '/checker', label: 'Проверка сайтов', icon: '🔍' },
-  { href: '/quizzes', label: 'Квизы', icon: '📋' },
-  { href: '/settings', label: 'Настройки', icon: '⚙️' },
 ]
 
 function AuthGuard({ children }: { children: React.ReactNode }) {
@@ -224,6 +217,7 @@ function Sidebar() {
               <Link
                 key={link.href}
                 href={link.href}
+                aria-current={active ? 'page' : undefined}
                 className="sidebar-link-item"
                 style={{
                   fontWeight: active ? '600' : '400',
