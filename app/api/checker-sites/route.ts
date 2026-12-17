@@ -45,7 +45,7 @@ async function read(store: Store, owner: string) {
   const sites = JSON.parse(await result.data.text())
   if (!Array.isArray(sites) || sites.some(s => !s?.id || !s?.url || !s.name || typeof s.tag !== 'string'))
     throw Error('Invalid snapshot')
-  return { version: Number(file.slice(0,12)), sites: sites as Site[] }
+  return { version: Number(file.slice(0,12)), sites: sites.map(row => ({...row, source:row.source ?? ''})) as Site[] }
 }
 
 function parse(input: unknown): SiteInput {
@@ -53,7 +53,7 @@ function parse(input: unknown): SiteInput {
       !('url' in input) || typeof input.url !== 'string' ||
       !('name' in input) || typeof input.name !== 'string' ||
       !('tag' in input) || typeof input.tag !== 'string') throw Error('Invalid row')
-  return normalizeSite(input.url, input.name, input.tag)
+  return normalizeSite(input.url, input.name, input.tag, 'source' in input ? String(input.source) : '')
 }
 
 async function handle(request: Request) {
@@ -70,7 +70,14 @@ async function handle(request: Request) {
   if (Number(request.headers.get('content-length')) > 1_500_000) return fail(413)
   const input = await request.json().catch(() => null)
   let updated: Site[]
-  if (request.method === 'DELETE') {
+  if (request.method === 'PATCH') {
+    if (typeof input?.tag !== 'string' || typeof input?.source !== 'string' ||
+        input.tag.length > 500 || input.source.length > 300) return fail(400)
+    const previous = sites.find(s => s.id === input.id)
+    if (!previous) return fail(404)
+    if (previous.tag !== input.oldTag || previous.source !== input.oldSource) return fail(409)
+    updated = sites.map(s => s.id === input.id ? {...s,tag:input.tag.trim(),source:input.source.trim()} : s)
+  } else if (request.method === 'DELETE') {
     if (typeof input?.id !== 'string') return fail(400)
     updated = sites.filter(s => s.id !== input.id)
   } else {
@@ -86,7 +93,7 @@ async function handle(request: Request) {
       }
     } catch {return fail(400)}
   }
-  if (updated.length === sites.length) return reply(sites)
+  if (request.method !== 'PATCH' && updated.length === sites.length) return reply(sites)
 
   // Do not overwrite an import made in another tab since we read this list.
   const path = (n: number) => owner + '/' + String(n).padStart(12, '0') + '.json'
@@ -102,4 +109,4 @@ async function handle(request: Request) {
 }
 
 const run = (request: Request) => handle(request).catch(() => fail(502))
-export { run as GET, run as POST, run as DELETE }
+export { run as GET, run as POST, run as PATCH, run as DELETE }

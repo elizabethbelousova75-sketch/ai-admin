@@ -1,24 +1,11 @@
 'use client'
 
 import Link from 'next/link'
-import { useSyncExternalStore } from 'react'
-
-function subscribeToSites(onChange: () => void) {
-  window.addEventListener('storage', onChange)
-  return () => window.removeEventListener('storage', onChange)
-}
-
-function getSiteCount(): number | null {
-  try {
-    const sites = JSON.parse(localStorage.getItem('checker-sites') ?? '[]')
-    return Array.isArray(sites) ? sites.length : null
-  } catch {
-    return null
-  }
-}
+import { countDomains } from '@/lib/checker-sites'
+import { useCheckerSites } from '@/lib/use-checker-sites'
 
 export default function DashboardPage() {
-  const count = useSyncExternalStore(subscribeToSites, getSiteCount, () => null)
+  const { sites, ready, error } = useCheckerSites()
 
   return (
     <>
@@ -135,9 +122,10 @@ export default function DashboardPage() {
               Проверка сайтов
             </h2>
             <p style={{ color: '#94a3b8', fontSize: '14px', marginTop: '8px' }}>
-              {count === null ? 'Список сайтов недоступен' : count === 0
+              {error ? 'Не удалось обновить список сайтов' : !ready ? 'Загружаю сайты…' : sites.length === 0
                 ? 'Добавьте первый сайт, чтобы запустить проверку'
-                : <>Сайтов в этом браузере — <strong style={{ color: '#f1f5f9' }}>{count}</strong></>}
+                : <>Адресов — <strong style={{ color: '#f1f5f9' }}>{sites.length}</strong>
+                  {'  ·  '}Доменов — <strong style={{ color: '#f1f5f9' }}>{countDomains(sites)}</strong></>}
             </p>
           </div>
           <Link href="/checker" className="btn">Перейти к проверке →</Link>

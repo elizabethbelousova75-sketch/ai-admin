@@ -1,7 +1,7 @@
-export interface SiteInput { url: string; name: string; tag: string }
+export interface SiteInput { url: string; name: string; tag: string; source: string }
 export interface Site extends SiteInput { id: string }
 
-export function normalizeSite(value: string, label = '', tag = ''): SiteInput {
+export function normalizeSite(value: string, label = '', tag = '', sourceName = ''): SiteInput {
   const input = value.trim()
   if (!input || /[\s\\]/.test(input)) throw Error('Укажите корректный адрес сайта')
   const source = /^[a-z]+:\/\//i.test(input) ? input : 'https://' + input
@@ -11,10 +11,10 @@ export function normalizeSite(value: string, label = '', tag = ''): SiteInput {
       url.username || url.password || url.href.length > 2048) {
     throw Error('Нужен адрес сайта с http или https без логина и пароля')
   }
-  if (label.length > 400 || tag.length > 500) throw Error('Слишком длинное название или тег')
+  if (label.length > 400 || tag.length > 500 || sourceName.length > 300) throw Error('Слишком длинное название, тег или источник')
   const host = source.replace(/^https?:\/\//i, '').split(/[/?#]/)[0].toLowerCase()
   const suffix = (url.pathname === '/' ? '' : url.pathname) + url.search + url.hash
-  return {url: url.href, name: label.trim() || (host + suffix).slice(0, 400), tag: tag.trim()}
+  return {url: url.href, name: label.trim() || (host + suffix).slice(0, 400), tag: tag.trim(), source: sourceName.trim()}
 }
 
 export function parseSites(text: string) {
@@ -25,14 +25,15 @@ export function parseSites(text: string) {
     (_, sep, cell) => sep + cell.trim().replaceAll('""', '"').replace(/[\t\n]+/g, ' ')).split('\n')
   for (const [index, row] of rows.entries()) {
     if (!row.trim()) continue
-    const [url, tag, label, ...extra] = row.split('\t')
+    const [url, tag, source, ...extra] = row.split('\t')
     if (index === 0 && /^(сайт с рк|сайт|url|адрес)$/i.test(url.trim())) continue
     try {
       if (extra.some(cell => cell.trim())) throw Error()
-      const entry = normalizeSite(url, label, tag)
+      const entry = normalizeSite(url, '', tag, source)
       const previous = result.get(entry.url)
       if (previous?.tag && entry.tag && previous.tag !== entry.tag) throw Error()
-      if (!previous?.tag) result.set(entry.url, entry)
+      if (previous?.source && entry.source && previous.source !== entry.source) throw Error()
+      result.set(entry.url, {...entry, tag:entry.tag || previous?.tag || '', source:entry.source || previous?.source || ''})
     } catch { errors.push(index + 1) }
   }
   if (errors.length) throw Error('Проверьте адреса и теги в строках ' + errors.join(', '))

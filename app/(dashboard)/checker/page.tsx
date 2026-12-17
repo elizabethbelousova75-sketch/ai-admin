@@ -1,7 +1,10 @@
 'use client'
-import { useState, useEffect, useRef } from 'react'
+import { useState, useRef } from 'react'
+import { countDomains, type Site } from '@/lib/checker-sites'
+import { useCheckerSites } from '@/lib/use-checker-sites'
+import SiteEntry from './SiteEntry'
+import SiteDetails from './SiteDetails'
 
-interface Site { id: string; url: string; name: string }
 interface LinkResult { url: string; status: number; ok: boolean }
 interface HtmlResult {
   ok: boolean; httpStatus?: number; error?: string
@@ -55,33 +58,26 @@ const scoreLabel = (s: number) => s >= 90 ? 'Отлично' : s >= 50 ? 'Улу
 const statusColor = (s: number) => s < 400 ? '#22c55e' : '#ef4444'
 
 export default function CheckerPage() {
-  const [sites, setSites]           = useState<Site[]>([])
-  const [newUrl, setNewUrl]         = useState('')
+  const list = useCheckerSites()
+  const { sites, ready, saving, remove } = list
+  const [query, setQuery] = useState('')
+  const needle = query.trim().toLowerCase()
+  const shown = needle ? sites.filter(site =>
+    [site.name, site.url, site.tag, site.source].some(value => value.toLowerCase().includes(needle))
+  ) : sites
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [checks, setChecks]         = useState<Record<string, CheckState>>({})
   const [activeTab, setActiveTab]   = useState('overview')
   const countdownRef                = useRef<NodeJS.Timeout | null>(null)
 
-  useEffect(() => {
-    try { const s = localStorage.getItem('checker-sites'); if (s) setSites(JSON.parse(s)) } catch {}
-  }, [])
-
-  const persist = (list: Site[]) => { setSites(list); localStorage.setItem('checker-sites', JSON.stringify(list)) }
-
-  const addSite = () => {
-    let u = newUrl.trim()
-    if (!u) return
-    if (!u.startsWith('http')) u = 'https://' + u
-    try {
-      const site: Site = { id: Date.now().toString(), url: u, name: new URL(u).hostname }
-      persist([...sites, site]); setNewUrl(''); setSelectedId(site.id)
-    } catch { alert('Неверный URL') }
+  const removeSite = async (site: Site) => {
+    if (!confirm('Убрать ' + site.name + ' из списка проверок на всех устройствах?')) return
+    const result = await remove(site.id)
+    if (result && selectedId === site.id) setSelectedId(null)
   }
 
-  const removeSite = (id: string) => { persist(sites.filter(s => s.id !== id)); if (selectedId === id) setSelectedId(null) }
-
-  const updCheck = (id: string, patch: Partial<CheckState>) =>
-    setChecks(prev => ({ ...prev, [id]: { ...prev[id], ...patch, loading: { ...prev[id]?.loading, ...patch.loading } } }))
+  const updCheck = (id: string, patch: Partial<Omit<CheckState,'loading'>> & { loading: Partial<CheckState['loading']> }) =>
+    setChecks(prev => ({ ...prev, [id]: { ...prev[id], ...patch, loading: { ...prev[id].loading, ...patch.loading } } }))
 
   const updForm = (id: string, patch: Partial<FormCheckResult>) =>
     setChecks(prev => ({
@@ -96,16 +92,12 @@ export default function CheckerPage() {
     fetch(`/api/check?url=${encodeURIComponent(site.url)}`)
       .then(r => r.json())
       .then(data => {
-        updCheck(site.id, { html: data, loading: { html: false } as any })
-        // Автозапуск проверки формы после HTML анализа
-        if (data.ok && data.forms?.count > 0) {
-          runFormCheck(site)
-        }
+        updCheck(site.id, { html: data, loading: { html: false } })
       })
-      .catch(() => updCheck(site.id, { html: { ok: false, error: 'Ошибка подключения' }, loading: { html: false } as any }))
+      .catch(() => updCheck(site.id, { html: { ok: false, error: 'Ошибка подключения' }, loading: { html: false } }))
 
-    fetchSpeed(site.url, 'mobile').then(data => updCheck(site.id, { mobile: data || undefined, loading: { mobile: false } as any }))
-    fetchSpeed(site.url, 'desktop').then(data => updCheck(site.id, { desktop: data || undefined, loading: { desktop: false } as any }))
+    fetchSpeed(site.url, 'mobile').then(data => updCheck(site.id, { mobile: data || undefined, loading: { mobile: false } }))
+    fetchSpeed(site.url, 'desktop').then(data => updCheck(site.id, { desktop: data || undefined, loading: { desktop: false } }))
   }
 
   const runFormCheck = async (site: Site) => {
@@ -183,6 +175,12 @@ export default function CheckerPage() {
         @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
         .ch-card { position:relative;overflow:hidden;border-radius:12px;padding:20px;border:1px solid rgba(99,102,241,0.2);background:linear-gradient(135deg,#0d1424 0%,#1a1040 40%,#0f2040 70%,#151030 100%);background-size:300% 300%;animation:bgShimmer 10s ease-in-out infinite;transition:border-color .25s,box-shadow .25s; }
         .ch-card:hover { border-color:rgba(99,102,241,.5);box-shadow:0 0 24px rgba(59,130,246,.15); }
+        .ch-link {padding:4px 0;border:none;background:transparent;color:#a5b4fc;font-size:14px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+        .ch-columns {display:grid;grid-template-columns: minmax(285px,36%) minmax(0,1fr);gap:22px;align-items:start}
+        .ch-sites {min-width:0}
+        .ch-scroll {max-height:clamp(320px,calc(100dvh - 435px),730px);overflow:auto;overscroll-behavior:contain;scrollbar-color:#40517a #10182c;scrollbar-width:thin}
+        .ch-select {flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.4;background:transparent;border:none;text-align:left;padding:0;cursor:pointer}
+        @media(max-width:1080px){.ch-columns{grid-template-columns:minmax(0,1fr)}.ch-scroll{max-height:330px}}
         .ch-site-item { display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-radius:10px;cursor:pointer;border:1px solid transparent;transition:all .2s;margin-bottom:6px; }
         .ch-site-item:hover { background:rgba(255,255,255,.06);border-color:rgba(99,102,241,.3); }
         .ch-site-item.active { background:rgba(59,130,246,.18);border-color:rgba(99,102,241,.5); }
@@ -210,76 +208,78 @@ export default function CheckerPage() {
         <div className="orb1" /><div className="orb2" />
         <div style={{ position:'relative',zIndex:1 }}>
           <h1 style={{ fontSize:26,fontWeight:700,color:'#f1f5f9',marginBottom:6 }}>🔍 Проверка сайтов</h1>
-          <p style={{ color:'#94a3b8',fontSize:14 }}>Скорость, ссылки, соцсети, формы и интеграция с AmoCRM</p>
+          <p style={{ color:'#94a3b8',fontSize:14 }}>Адреса, теги заявок и источники</p>
         </div>
       </div>
 
-      {/* Добавить сайт */}
-      <div className="ch-card" style={{ marginBottom:24 }}>
-        <div className="orb1" style={{ background:'radial-gradient(circle,#0ea5e9 0%,transparent 70%)' }} />
-        <div style={{ position:'relative',zIndex:1 }}>
-          <p style={{ color:'#94a3b8',fontSize:13,marginBottom:10,textTransform:'uppercase',letterSpacing:'0.5px' }}>Добавить сайт</p>
-          <div style={{ display:'flex',gap:10 }}>
-            <input className="ch-input" style={{ flex:1 }} placeholder="https://example.com" value={newUrl}
-              onChange={e => setNewUrl(e.target.value)} onKeyDown={e => e.key === 'Enter' && addSite()} />
-            <button className="ch-btn" onClick={addSite}>+ Добавить</button>
+      <SiteEntry list={list} onAdded={site => {setQuery('');setSelectedId(site.id);setActiveTab('overview')}} />
+
+      <div className="ch-columns">
+        <aside className="ch-sites" aria-label="Сайты для проверки">
+          <div style={{display:'flex',alignItems:'baseline',justifyContent:'space-between',gap:8,marginBottom:12}}>
+            <h2 style={{fontSize:16,color:'#f1f5f9',fontWeight:600}}>Сайты{ready ? ' (' + sites.length + ')' : ''}</h2>
+            {ready && sites.length>0 && <span style={{color:'#94a3b8',fontSize:13}}>Доменов — {countDomains(sites)}</span>}
           </div>
-        </div>
-      </div>
-
-      <div style={{ display:'flex',gap:20,alignItems:'flex-start' }}>
-        {/* Список сайтов */}
-        <div style={{ width:280,flexShrink:0 }}>
-          <p style={{ color:'#64748b',fontSize:12,textTransform:'uppercase',letterSpacing:'0.5px',marginBottom:10 }}>Сайты ({sites.length})</p>
-          {sites.length === 0 && <div style={{ color:'#475569',fontSize:14,textAlign:'center',padding:'32px 0' }}>Нет добавленных сайтов</div>}
-          {sites.map(site => {
+          <input className="ch-input" type="search" style={{width:'100%',marginBottom:12}} aria-label="Найти сайт"
+            placeholder="Адрес, тег или источник" value={query} onChange={e=>setQuery(e.target.value)} />
+          {needle && <p style={{fontSize:13,color:'#a5b4fc',marginBottom:10}}>Найдено — {shown.length}</p>}
+          {!ready && !list.error && <p style={{fontSize:14,color:'#94a3b8'}}>Загружаю сайты…</p>}
+          {ready && sites.length === 0 && <p style={{color:'#94a3b8',fontSize:14,textAlign:'center',padding:'32px 0'}}>Нет добавленных сайтов</p>}
+          <div className="ch-scroll">
+          {shown.map(site => {
             const c = checks[site.id]
             const isBusy = c ? Object.values(c.loading).some(Boolean) : false
             const isDone = c && !isBusy
             const hasError = isDone && c.html && !c.html.ok
             return (
               <div key={site.id} className={`ch-site-item${selectedId === site.id ? ' active' : ''}`} onClick={() => setSelectedId(site.id)}>
-                <div style={{ flex:1,minWidth:0 }}>
-                  <div style={{ color:'#f1f5f9',fontSize:14,fontWeight:500,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap' }}>{site.name}</div>
-                  <div style={{ color:'#475569',fontSize:11,marginTop:2,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap' }}>{site.url}</div>
-                </div>
+                <button type="button" className="ch-select" title={site.url} aria-pressed={selectedId===site.id}>
+                  <span style={{display:'block',fontSize:14,fontWeight:600,color:'#f1f5f9'}}>{site.name}</span>
+                  <span style={{display:'block',fontSize:12,color:'#a3b3cb',marginTop:4}}>{site.tag || 'Без тега'}</span>
+                  {site.source && <span style={{display:'block',fontSize:12,marginTop:4,color:'#99ccff'}}>{site.source}</span>}
+                </button>
                 <div style={{ display:'flex',alignItems:'center',gap:8,marginLeft:8,flexShrink:0 }}>
                   {isBusy && <span className="ch-spin" />}
                   {isDone && !hasError && <span style={{ color:'#22c55e',fontSize:16 }}>✓</span>}
                   {hasError && <span style={{ color:'#ef4444',fontSize:16 }}>✗</span>}
-                  <button onClick={e => { e.stopPropagation(); runCheck(site) }} disabled={isBusy}
+                  <button type="button" title="Запустить проверку" aria-label={'Проверить ' + site.name}
+                    onClick={e => { e.stopPropagation(); runCheck(site) }} disabled={isBusy}
                     style={{ padding:'4px 10px',background:'rgba(59,130,246,.25)',border:'1px solid rgba(99,102,241,.4)',borderRadius:6,color:'#93c5fd',fontSize:12,cursor:'pointer',fontWeight:600 }}>
                     {isBusy ? '...' : '▶'}
                   </button>
-                  <button onClick={e => { e.stopPropagation(); removeSite(site.id) }}
+                  <button type="button" title="Убрать из списка" aria-label={'Убрать ' + site.name} disabled={isBusy || saving}
+                    onClick={e => { e.stopPropagation(); void removeSite(site) }}
                     style={{ padding:'4px 8px',background:'rgba(239,68,68,.15)',border:'1px solid rgba(239,68,68,.3)',borderRadius:6,color:'#fca5a5',fontSize:12,cursor:'pointer' }}>✕</button>
                 </div>
               </div>
             )
           })}
-        </div>
+          </div>
+        </aside>
 
         {/* Результаты */}
         <div style={{ flex:1,minWidth:0 }}>
           {!sel && (
             <div className="ch-card" style={{ textAlign:'center',padding:'60px 20px' }}>
               <div style={{ fontSize:48,marginBottom:16 }}>🔍</div>
-              <p style={{ color:'#64748b',fontSize:15 }}>Выберите сайт и нажмите ▶ для проверки</p>
+              <p style={{color:'#b3bfd4',fontSize:15}}>Выберите сайт, чтобы изменить тег или источник</p>
             </div>
           )}
 
           {sel && (
             <div className="ch-anim">
               <div style={{ display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:16,flexWrap:'wrap',gap:10 }}>
-                <div>
-                  <h2 style={{ color:'#f1f5f9',fontSize:18,fontWeight:600 }}>{sel.name}</h2>
-                  <a href={sel.url} target="_blank" rel="noopener" style={{ color:'#6366f1',fontSize:13 }}>{sel.url}</a>
+                <div style={{flex:'1 1 240px',minWidth:0,overflowWrap:'anywhere'}}>
+                  <h2 style={{color:'#f1f5f9',fontSize:19,fontWeight:600,marginBottom:6}}>{sel.name}</h2>
+                  <a href={sel.url} target="_blank" rel="noopener noreferrer" style={{color:'#a5b4fc',fontSize:14}}>{sel.url}</a>
+
                 </div>
                 <button className="ch-btn" onClick={() => runCheck(sel)} disabled={busy}>
                   {busy ? <><span className="ch-spin" style={{ marginRight:8 }} />Проверяю...</> : '▶ Проверить сейчас'}
                 </button>
               </div>
 
+              <SiteDetails key={[sel.id, sel.tag, sel.source].join('\u0000')} site={sel} list={list} />
               {check && (
                 <>
                   <div style={{ display:'flex',gap:6,marginBottom:20,flexWrap:'wrap' }}>
@@ -338,7 +338,7 @@ export default function CheckerPage() {
                           ].map(item => (
                             <div key={item.label} className="ch-card" style={{ padding:14,textAlign:'center' }}>
                               <div style={{ fontSize:22 }}>{item.icon}</div>
-                              <div style={{ fontSize:22,fontWeight:700,color:(item as any).color||'#f1f5f9',marginTop:4 }}>{item.value}</div>
+                              <div style={{ fontSize:22,fontWeight:700,color:item.color||'#f1f5f9',marginTop:4 }}>{item.value}</div>
                               <div style={{ color:'#64748b',fontSize:11,marginTop:2 }}>{item.label}</div>
                             </div>
                           ))}
