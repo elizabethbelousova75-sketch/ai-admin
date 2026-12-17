@@ -1,0 +1,46 @@
+export interface SiteInput { url: string; name: string; tag: string }
+export interface Site extends SiteInput { id: string }
+
+export function normalizeSite(value: string, label = '', tag = ''): SiteInput {
+  const input = value.trim()
+  if (!input || /[\s\\]/.test(input)) throw Error('Укажите корректный адрес сайта')
+  const source = /^[a-z]+:\/\//i.test(input) ? input : 'https://' + input
+  let url: URL
+  try { url = new URL(source) } catch { throw Error('Укажите корректный адрес сайта') }
+  if (!['http:', 'https:'].includes(url.protocol) || !url.hostname.includes('.') ||
+      url.username || url.password || url.href.length > 2048) {
+    throw Error('Нужен адрес сайта с http или https без логина и пароля')
+  }
+  if (label.length > 400 || tag.length > 500) throw Error('Слишком длинное название или тег')
+  const host = source.replace(/^https?:\/\//i, '').split(/[/?#]/)[0].toLowerCase()
+  const suffix = (url.pathname === '/' ? '' : url.pathname) + url.search + url.hash
+  return {url: url.href, name: label.trim() || (host + suffix).slice(0, 400), tag: tag.trim()}
+}
+
+export function parseSites(text: string) {
+  const result = new Map<string, SiteInput>()
+  const errors: number[] = []
+  // Google Sheets quotes values that span more than one line.
+  const rows = text.replace(/\r\n?/g, '\n').replace(/(^|\t|\n)"((?:[^"]|"")*)"(?=\t|\n|$)/g,
+    (_, sep, cell) => sep + cell.trim().replaceAll('""', '"').replace(/[\t\n]+/g, ' ')).split('\n')
+  for (const [index, row] of rows.entries()) {
+    if (!row.trim()) continue
+    const [url, tag, label, ...extra] = row.split('\t')
+    if (index === 0 && /^(сайт с рк|сайт|url|адрес)$/i.test(url.trim())) continue
+    try {
+      if (extra.some(cell => cell.trim())) throw Error()
+      const entry = normalizeSite(url, label, tag)
+      const previous = result.get(entry.url)
+      if (previous?.tag && entry.tag && previous.tag !== entry.tag) throw Error()
+      if (!previous?.tag) result.set(entry.url, entry)
+    } catch { errors.push(index + 1) }
+  }
+  if (errors.length) throw Error('Проверьте адреса и теги в строках ' + errors.join(', '))
+  if (!result.size) throw Error('Введите адрес сайта')
+  if (result.size > 250) throw Error('За один раз можно добавить до 250 адресов')
+  return Array.from(result.values())
+}
+
+export function countDomains(sites: SiteInput[]) {
+  return new Set(sites.map(site => new URL(site.url).hostname)).size
+}
