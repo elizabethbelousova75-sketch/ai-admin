@@ -1,5 +1,5 @@
 ﻿'use client'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useRouter } from 'next/navigation'
 
@@ -12,6 +12,29 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+
+  const [setup,setSetup] = useState('')
+  useEffect(()=>{
+    const match = /^#setup=([a-zA-Z0-9_-]+)$/.exec(location.hash)
+    if(match) setSetup(match[1])
+  },[])
+  if (setup) return <div style={{maxWidth:440,margin:'12vh auto',background:'#1e293b',padding:32,borderRadius:18}}>
+    <h1 style={{fontSize:24,fontWeight:700}}>Приглашение в БФЛ</h1>
+    <p style={{margin:'16px 0'}}>Придумайте свой пароль для входа в AI Admin. Минимум 12 символов.</p>
+    <input type="password" autoComplete="new-password" aria-label="Новый пароль" placeholder="Новый пароль" style={{padding:12,width:'100%',background:'#0f172a'}} value={password} onChange={e=>setPassword(e.target.value)} />
+    <p role="alert" style={{color:'#fda4af',marginBlock:12}}>{error}</p>
+    <button className="btn" disabled={loading || password.length<12} onClick={async()=>{
+      setLoading(true)
+      try {
+        const result = await supabase.auth.verifyOtp({type:'invite',token_hash:setup})
+        if(result.error) {setError('Ссылка истекла или уже использована. Обратитесь к администратору.');return}
+        history.replaceState(null,'','/login')
+        const saved=await supabase.auth.updateUser({password,data:{password_setup:true}})
+        if(saved.error){location.assign('/dashboard');return}
+        location.assign('/checker')
+      }finally{setLoading(false)}
+    }}>{loading?'Подключаем…':'Сохранить пароль и войти'}</button>
+  </div>
 
   const handleSubmit = async () => {
     if (!email || !password) {
@@ -32,7 +55,7 @@ export default function LoginPage() {
       if (error) {
         setError('Ошибка регистрации: ' + error.message)
       } else {
-        setSuccess('Аккаунт создан! Теперь войдите.')
+        setSuccess('Проверьте почту и подтвердите регистрацию. Затем войдите здесь и нажмите «Подключиться к БФЛ», если у вас есть приглашение.')
         setIsRegister(false)
       }
     } else {

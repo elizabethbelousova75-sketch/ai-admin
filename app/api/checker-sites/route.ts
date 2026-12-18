@@ -1,37 +1,10 @@
-import { createClient } from '@supabase/supabase-js'
-import { createServerClient } from '@supabase/ssr'
-import { cookies } from 'next/headers'
 import { normalizeSite, type Site, type SiteInput } from '@/lib/checker-sites'
 
-const bucket = 'ai-admin-checker-lists'
+import { account, storage, bucket, listOwner, type Store } from '@/lib/team-server'
 const reply = (value: unknown, status = 200) => Response.json(value, {
   status, headers: { 'Cache-Control': 'private, no-store' },
 })
 const fail = (status: number) => reply({ error: 'Список сайтов недоступен' }, status)
-
-async function account() {
-  const store = await cookies()
-  const client = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {cookies: {
-      getAll: () => store.getAll(),
-      setAll: updates => updates.forEach(({name, value, options}) => store.set(name, value, options)),
-    }},
-  )
-  const { data, error } = await client.auth.getUser()
-  return error ? null : data.user?.id
-}
-
-function storage() {
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!key) return null
-  return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-    global: { fetch: (input, init) => fetch(input, { ...init, cache: 'no-store' }) },
-  }).storage
-}
-
-type Store = NonNullable<ReturnType<typeof storage>>
 
 async function read(store: Store, owner: string) {
   const files = store.from(bucket)
@@ -57,12 +30,13 @@ function parse(input: unknown): SiteInput {
 }
 
 async function handle(request: Request) {
-  const owner = await account()
-  if (!owner) return fail(401)
+  const user = await account()
+  if (!user) return fail(401)
   const store = storage()
   if (!store) return fail(503)
   const info = await store.getBucket(bucket)
   if (info.error || info.data.public !== false) return fail(503)
+  const owner = await listOwner(store, user)
   const { version, sites } = await read(store, owner)
   if (request.method === 'GET') return reply(sites)
   if (request.headers.get('content-type')?.split(';')[0] !== 'application/json' ||

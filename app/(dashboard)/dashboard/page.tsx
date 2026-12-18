@@ -1,5 +1,6 @@
 'use client'
 
+import Team from '@/app/Team'
 import Link from 'next/link'
 import { countDomains } from '@/lib/checker-sites'
 import { useCheckerSites } from '@/lib/use-checker-sites'
@@ -131,6 +132,7 @@ export default function DashboardPage() {
           <Link href="/checker" className="btn">Перейти к проверке →</Link>
         </div>
       </section>
+      <Team/>
     </>
   )
 }

@@ -13,6 +13,11 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<any>(null)
 
   useEffect(() => {
+    const invite = /^#invite=([a-f0-9]{48})$/.exec(location.hash)
+    if (invite) {
+      sessionStorage.setItem('bfl-invite', invite[1])
+      history.replaceState(null, '', location.pathname)
+    }
     const checkUser = async () => {
       const { data: { user } } = await supabase.auth.getUser()
       setUser(user)
