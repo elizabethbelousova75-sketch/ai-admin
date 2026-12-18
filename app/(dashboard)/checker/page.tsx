@@ -282,7 +282,7 @@ export default function CheckerPage() {
                 </button>
               </div>
 
-              {sel.last && <p style={{marginBottom:12,color:sel.last.level==='ok'?'#6ee7c4':sel.last.level==='warn'?'#fcd887':'#fda4af'}}>Последняя проверка · {new Date(sel.last.at).toLocaleString('ru-RU')} · {sel.last.notes.join(' · ')||'В порядке'}</p>}
+              {sel.last && <p style={{marginBottom:12,color:sel.last.level==='ok'?'#6ee7c4':sel.last.level==='warn'?'#fcd887':'#fda4af'}}>Последняя проверка · {new Date(sel.last.at).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})} МСК · {sel.last.notes.join(' · ')||'В порядке'}</p>}
               {check?.html && !check.html.saved && <p role="alert">Результат не сохранён. Обновите список и повторите проверку.</p>}
               <SiteDetails key={[sel.id, sel.tag, sel.source,sel.targets?.join()].join('\u0000')} site={sel} list={list} />
               {check && (
