@@ -1,5 +1,9 @@
 export interface SiteInput { url: string; name: string; tag: string; source: string }
-export interface Site extends SiteInput { id: string }
+export interface Site extends SiteInput { id: string; targets?:string[]; last?:{at:string;level:'bad'|'ok'|'warn';notes:string[];social:number;http:number} }
+export function area(){
+  if(typeof window==='undefined')return 'bfl'
+  return location.pathname.startsWith('/maps')?'maps':location.pathname.startsWith('/dda')?'dda':'bfl'
+}
 
 export function normalizeSite(value: string, label = '', tag = '', sourceName = ''): SiteInput {
   const input = value.trim()

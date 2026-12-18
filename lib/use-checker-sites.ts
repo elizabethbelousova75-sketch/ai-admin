@@ -1,4 +1,5 @@
 'use client'
+import {area} from './checker-sites'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { normalizeSite, type Site, type SiteInput } from './checker-sites'
 import { loadSites, insertSites, deleteSite, updateSite } from './checker-store'
@@ -29,7 +30,7 @@ export function useCheckerSites() {
       const rows = await loadSites()
       if (sequence !== request.current) return
       setSites(rows)
-      setLocal(localList())
+      setLocal(area()==='bfl'?localList():[])
       setReady(true)
       setError('')
     } catch {
@@ -64,7 +65,7 @@ export function useCheckerSites() {
   return {
     sites, pending, ready, saving, error, refresh,
     add: (items: SiteInput[]) => save(() => insertSites(items)),
-    edit: (site: Site, tag: string, source: string) => save(() => updateSite(site, tag, source)),
+    edit: (site: Site, tag: string, source: string, targets:string[]) => save(() => updateSite(site, tag, source,targets)),
     remove: (id: string) => save(() => deleteSite(id)),
   }
 }

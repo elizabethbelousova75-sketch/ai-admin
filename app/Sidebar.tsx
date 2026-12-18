@@ -9,7 +9,8 @@ const links = [
 
 export default function Sidebar({ handleLogout }: { handleLogout?: () => void }) {
   const pathname = usePathname()
-  const inBfl = links.some(link => pathname === link.href)
+  const area=pathname.startsWith('/maps')?'/maps':pathname.startsWith('/dda')?'/dda':''
+  const inBfl = !area
   if (pathname === '/login') return null
 
   return (
@@ -161,15 +162,16 @@ export default function Sidebar({ handleLogout }: { handleLogout?: () => void })
           <div className="admin-groups" aria-label="Разделы">
             {[
               { label:'БФЛ', href:'/dashboard', active:inBfl },
-              { label:'Карты', href:'/maps', active:pathname==='/maps' },
-              { label:'DDA', href:'/dda', active:pathname==='/dda' },
+              { label:'Карты', href:'/maps', active:area==='/maps' },
+              { label:'DDA', href:'/dda', active:area==='/dda' },
             ].map(group => <Link href={group.href} key={group.label} aria-current={group.active?'true':undefined}>
               {group.label}
             </Link>)}
           </div>
-          {inBfl && <div className="admin-subnav">
-          {links.map(link => {
-            const active = pathname === link.href || pathname.startsWith(link.href + '/')
+          {<div className="admin-subnav">
+          {links.map(item => {
+            const link = !area ? item : {...item,href:item.href==='/dashboard'?area:area+'/checker'}
+            const active = pathname === link.href
             return (
               <Link
                 key={link.href}

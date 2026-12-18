@@ -1,15 +1,15 @@
 'use client'
-import { useState, useRef } from 'react'
-import { countDomains, type Site } from '@/lib/checker-sites'
+import { useState, useRef, useEffect } from 'react'
+import { area, countDomains, type Site } from '@/lib/checker-sites'
 import { useCheckerSites } from '@/lib/use-checker-sites'
 import SiteEntry from './SiteEntry'
 import SiteDetails from './SiteDetails'
 
 interface LinkResult { url: string; status: number; ok: boolean }
 interface HtmlResult {
-  ok: boolean; httpStatus?: number; error?: string
+  saved?:boolean; ok: boolean; httpStatus?: number; error?: string
   meta?: { title: string | null; description: string | null; h1: string | null; h1Count: number }
-  social?: { links: string[]; results: LinkResult[] }
+  social?: { links: string[]; partial?:boolean; results: (LinkResult & {note:string;level:string;finalUrl?:string})[] }
   links?: { checked: LinkResult[]; total: number; internalCount: number }
   images?: { count: number }
   forms?: { count: number; hasAmoCRM: boolean }
@@ -59,6 +59,7 @@ const statusColor = (s: number) => s < 400 ? '#22c55e' : '#ef4444'
 
 export default function CheckerPage() {
   const list = useCheckerSites()
+  useEffect(()=>{setSelectedId(new URLSearchParams(location.search).get('site'))},[])
   const { sites, ready, saving, remove } = list
   const [query, setQuery] = useState('')
   const needle = query.trim().toLowerCase()
@@ -89,9 +90,10 @@ export default function CheckerPage() {
     setSelectedId(site.id); setActiveTab('overview')
     setChecks(prev => ({ ...prev, [site.id]: { loading: { html: true, mobile: true, desktop: true }, checkedAt: new Date().toISOString() } }))
 
-    fetch(`/api/check?url=${encodeURIComponent(site.url)}`)
+    fetch(`/api/check?id=${site.id}&area=${area()}`,{method:"POST"})
       .then(r => r.json())
       .then(data => {
+        void list.refresh()
         updCheck(site.id, { html: data, loading: { html: false } })
       })
       .catch(() => updCheck(site.id, { html: { ok: false, error: 'Ошибка подключения' }, loading: { html: false } }))
@@ -207,7 +209,7 @@ export default function CheckerPage() {
       <div className="ch-card" style={{ marginBottom:24 }}>
         <div className="orb1" /><div className="orb2" />
         <div style={{ position:'relative',zIndex:1 }}>
-          <h1 style={{ fontSize:26,fontWeight:700,color:'#f1f5f9',marginBottom:6 }}>🔍 Проверка сайтов</h1>
+          <h1 style={{ fontSize:26,fontWeight:700,color:'#f1f5f9',marginBottom:6 }}>{area()==='maps'?'Карты':area()==='dda'?'DDA':'БФЛ'} · Проверка сайтов</h1>
           <p style={{ color:'#94a3b8',fontSize:14 }}>Адреса, теги заявок и источники</p>
         </div>
       </div>
@@ -229,8 +231,8 @@ export default function CheckerPage() {
           {shown.map(site => {
             const c = checks[site.id]
             const isBusy = c ? Object.values(c.loading).some(Boolean) : false
-            const isDone = c && !isBusy
-            const hasError = isDone && c.html && !c.html.ok
+            const isDone = (c || site.last) && !isBusy
+            const hasError = isDone && (site.last ? site.last.level==='bad' : c?.html && !c.html.ok)
             return (
               <div key={site.id} className={`ch-site-item${selectedId === site.id ? ' active' : ''}`} onClick={() => setSelectedId(site.id)}>
                 <button type="button" className="ch-select" title={site.url} aria-pressed={selectedId===site.id}>
@@ -240,7 +242,8 @@ export default function CheckerPage() {
                 </button>
                 <div style={{ display:'flex',alignItems:'center',gap:8,marginLeft:8,flexShrink:0 }}>
                   {isBusy && <span className="ch-spin" />}
-                  {isDone && !hasError && <span style={{ color:'#22c55e',fontSize:16 }}>✓</span>}
+                  {isDone && site.last?.level==='warn' && <span style={{color:'#fcd887'}}>!</span>}
+                  {isDone && site.last?.level!=='warn' && !hasError && <span style={{ color:'#22c55e',fontSize:16 }}>✓</span>}
                   {hasError && <span style={{ color:'#ef4444',fontSize:16 }}>✗</span>}
                   <button type="button" title="Запустить проверку" aria-label={'Проверить ' + site.name}
                     onClick={e => { e.stopPropagation(); runCheck(site) }} disabled={isBusy}
@@ -279,7 +282,9 @@ export default function CheckerPage() {
                 </button>
               </div>
 
-              <SiteDetails key={[sel.id, sel.tag, sel.source].join('\u0000')} site={sel} list={list} />
+              {sel.last && <p style={{marginBottom:12,color:sel.last.level==='ok'?'#6ee7c4':sel.last.level==='warn'?'#fcd887':'#fda4af'}}>Последняя проверка · {new Date(sel.last.at).toLocaleString('ru-RU')} · {sel.last.notes.join(' · ')||'В порядке'}</p>}
+              {check?.html && !check.html.saved && <p role="alert">Результат не сохранён. Обновите список и повторите проверку.</p>}
+              <SiteDetails key={[sel.id, sel.tag, sel.source,sel.targets?.join()].join('\u0000')} site={sel} list={list} />
               {check && (
                 <>
                   <div style={{ display:'flex',gap:6,marginBottom:20,flexWrap:'wrap' }}>
@@ -413,16 +418,12 @@ export default function CheckerPage() {
                             <div style={{ position:'relative',zIndex:1 }}>
                               <p style={{ color:'#94a3b8',fontSize:13,marginBottom:14 }}>Найдено: <strong style={{ color:'#f1f5f9' }}>{check.html?.social?.links.length??0}</strong></p>
                               {!check.html?.social?.links.length && <p style={{ color:'#475569',fontSize:14 }}>Ссылки на соцсети не найдены</p>}
-                              {check.html?.social?.results.map((r,i) => {
-                                const domain = (() => { try { return new URL(r.url).hostname.replace('www.','') } catch { return r.url } })()
-                                return (
-                                  <div key={i} className="ch-row" style={{ gap:10 }}>
-                                    <span className="ch-badge" style={{ background:r.ok?'#22c55e22':'#ef444422',color:r.ok?'#22c55e':'#ef4444',border:`1px solid ${r.ok?'#22c55e':'#ef4444'}44`,flexShrink:0 }}>{r.ok?'✓':'✗'} {r.status||'err'}</span>
-                                    <a href={r.url} target="_blank" rel="noopener" style={{ color:'#6366f1',fontSize:13,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',flex:1 }}>{domain}</a>
-                                    <span style={{ color:r.ok?'#22c55e':'#ef4444',fontSize:12,flexShrink:0 }}>{r.ok?'Работает':'Недоступна'}</span>
-                                  </div>
-                                )
-                              })}
+                              {check.html?.social?.partial && <p>Проверены первые 24 ссылки.</p>}
+                              {check.html?.social?.results.map((r,i) => <div key={i} style={{borderTop:'1px solid #35435b',paddingBlock:12,overflowWrap:'anywhere',fontSize:14}}>
+                                <strong style={{color:r.ok?'#6ee7c4':r.level==='warn'?'#fcd887':'#fda4af'}}>{r.note} {r.status?'· HTTP '+r.status:''}</strong>
+                                <a href={r.url} target="_blank" rel="noopener noreferrer" style={{display:'block',color:'#a5b4fc',marginTop:6}}>{r.url}</a>
+                                {r.finalUrl && r.finalUrl!==r.url && <p style={{color:'#b3bfd4'}}>→ {r.finalUrl}</p>}
+                              </div>)}
                             </div>
                           </div>
                         )}

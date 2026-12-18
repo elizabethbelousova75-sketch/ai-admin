@@ -1,25 +1,12 @@
+import {read,persist,scoped} from '@/lib/snapshots'
+import {validateTargets} from '@/lib/inspector.mjs'
 import { normalizeSite, type Site, type SiteInput } from '@/lib/checker-sites'
 
-import { account, storage, bucket, listOwner, type Store } from '@/lib/team-server'
+import { account, storage, bucket, listOwner } from '@/lib/team-server'
 const reply = (value: unknown, status = 200) => Response.json(value, {
   status, headers: { 'Cache-Control': 'private, no-store' },
 })
 const fail = (status: number) => reply({ error: 'Список сайтов недоступен' }, status)
-
-async function read(store: Store, owner: string) {
-  const files = store.from(bucket)
-  const { data, error } = await files.list(owner, { limit: 1, sortBy: {column:'name', order:'desc'} })
-  if (error) throw error
-  if (!data.length) return { version: 0, sites: [] as Site[] }
-  const file = data[0].name
-  if (!/^\d{12}\.json$/.test(file)) throw Error('Invalid snapshot name')
-  const result = await files.download(owner + '/' + file)
-  if (result.error) throw result.error
-  const sites = JSON.parse(await result.data.text())
-  if (!Array.isArray(sites) || sites.some(s => !s?.id || !s?.url || !s.name || typeof s.tag !== 'string'))
-    throw Error('Invalid snapshot')
-  return { version: Number(file.slice(0,12)), sites: sites.map(row => ({...row, source:row.source ?? ''})) as Site[] }
-}
 
 function parse(input: unknown): SiteInput {
   if (!input || typeof input !== 'object' ||
@@ -36,7 +23,8 @@ async function handle(request: Request) {
   if (!store) return fail(503)
   const info = await store.getBucket(bucket)
   if (info.error || info.data.public !== false) return fail(503)
-  const owner = await listOwner(store, user)
+  const area = new URL(request.url).searchParams.get('area')
+  const owner = scoped(!area || area==='bfl' ? await listOwner(store,user) : user.id, area)
   const { version, sites } = await read(store, owner)
   if (request.method === 'GET') return reply(sites)
   if (request.headers.get('content-type')?.split(';')[0] !== 'application/json' ||
@@ -50,7 +38,11 @@ async function handle(request: Request) {
     const previous = sites.find(s => s.id === input.id)
     if (!previous) return fail(404)
     if (previous.tag !== input.oldTag || previous.source !== input.oldSource) return fail(409)
-    updated = sites.map(s => s.id === input.id ? {...s,tag:input.tag.trim(),source:input.source.trim()} : s)
+    if(JSON.stringify(previous.targets||[])!==JSON.stringify(input.oldTargets||[])) return fail(409)
+    let targets:string[]
+    try { targets=validateTargets(input.targets||[]) as string[] } catch { return fail(400) }
+    const last=JSON.stringify(previous.targets||[])===JSON.stringify(targets)?previous.last:undefined
+    updated = sites.map(s => s.id === input.id ? {...s,targets,last,tag:input.tag.trim(),source:input.source.trim()} : s)
   } else if (request.method === 'DELETE') {
     if (typeof input?.id !== 'string') return fail(400)
     updated = sites.filter(s => s.id !== input.id)
@@ -69,16 +61,7 @@ async function handle(request: Request) {
   }
   if (request.method !== 'PATCH' && updated.length === sites.length) return reply(sites)
 
-  // Do not overwrite an import made in another tab since we read this list.
-  const path = (n: number) => owner + '/' + String(n).padStart(12, '0') + '.json'
-  const files = store.from(bucket)
-  const body = Buffer.from(JSON.stringify(updated))
-  if (body.length > 2_097_152) return fail(413)
-  const saved = await files.upload(path(version+1), body, {
-    contentType:'application/json', cacheControl:'0', upsert:false,
-  })
-  if (saved.error) return fail(409)
-  if (version) await files.remove([path(version)]).catch(() => undefined)
+  if(!await persist(store,owner,version,updated)) return fail(409)
   return reply(updated)
 }
 
