@@ -1,4 +1,5 @@
 'use client'
+import {useEffect,useState} from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
@@ -9,13 +10,25 @@ const links = [
 
 export default function Sidebar({ handleLogout }: { handleLogout?: () => void }) {
   const pathname = usePathname()
+  const [owner,setOwner]=useState(false)
+  useEffect(()=>{
+    let current=true
+    fetch('/api/team',{cache:'no-store'}).then(r=>r.json()).then(data=>{
+      if(current)setOwner(data.admin===true)
+    }).catch(()=>{})
+    return ()=>{current=false}
+  },[])
   const area=pathname.startsWith('/maps')?'/maps':pathname.startsWith('/dda')?'/dda':''
-  const inBfl = !area
+  const inBfl = !area && pathname!=='/settings'
   if (pathname === '/login') return null
 
   return (
     <>
       <style>{`
+        .admin-brand {display:flex;align-items:center;gap:12px}
+        .settings-gear {display:grid;place-items:center;width:34px;height:34px;color:#b8c8ee;border:1px solid #364665;border-radius:10px;background:#182641}
+        .settings-gear:hover,.settings-gear:focus-visible {color:white;background:#364981}
+
         /* ── 1. Фон сайдбара: плавный сдвиг градиента (shimmer цвета) ── */
         @keyframes bgShimmer {
           0%   { background-position: 0% 50% }
@@ -155,6 +168,9 @@ export default function Sidebar({ handleLogout }: { handleLogout?: () => void })
         {/* ── Логотип ── */}
         <div className="admin-brand" style={{ padding: '24px 20px 16px', position: 'relative', zIndex: 1 }}>
           <h1 style={{ fontSize: '22px', fontWeight: 'bold', color: '#f1f5f9', margin: 0 }}>📊 AI Admin</h1>
+          {owner && <a href="http://127.0.0.1:48162/settings" target="_blank" rel="noreferrer" aria-label="Настройки Telegram на Mac" title="Настройки Telegram на Mac" className="settings-gear">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true"><path d="M10 2h4l.6 2.4 2 .9 2.2-1.2 2.9 3-1.3 2.2.8 2.1 2.1.6v3l-2.6.6-.9 1.8.9 2.1-2.8 2.3-2-1.4-2 .6-.6 2h-3.2l-.6-2.4-2-.9-2.2 1.2-2.8-3 1.3-2.1-.8-2.2L1 13v-3l2.5-.6.9-2-1-2 2.9-2.2 2 1.4 1.2-.5Z"/><circle cx="12" cy="12" r="3.6"/></svg>
+          </a>}
         </div>
 
         {/* ── Навигация ── */}
